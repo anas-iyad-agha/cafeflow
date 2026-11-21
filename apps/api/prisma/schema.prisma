@@ -1,0 +1,128 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  CAFE_ADMIN
+  CASHIER
+}
+
+enum OrderStatus {
+  SENT
+  RECEIVED
+  GETTING_READY
+  DONE
+  CANCELED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  role         Role
+  cafeId       String?
+  cafe         Cafe?    @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+}
+
+model Cafe {
+  id               String           @id @default(cuid())
+  name             String
+  phone            String           @default("")
+  location         String           @default("")
+  latitude         Float?
+  longitude        Float?
+  description      String           @default("")
+  workTime         String           @default("")
+  logo             Bytes?
+  logoType         String           @default("")
+  image            Bytes?
+  imageType        String           @default("")
+  tableCount       Int
+  themeBackground  String
+  themeText        String
+  themeAccent      String
+  createdAt        DateTime         @default(now())
+  socialLinks      SocialLink[]
+  categories       Category[]
+  items            MenuItem[]
+  suggestions      MenuSuggestion[]
+  orders           CustomerOrder[]
+  staff            User[]
+}
+
+model SocialLink {
+  id     String @id @default(cuid())
+  cafeId String
+  cafe   Cafe   @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  label  String
+  url    String
+  sort   Int    @default(0)
+}
+
+model Category {
+  id              String     @id @default(cuid())
+  cafeId          String
+  cafe            Cafe       @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  name            String
+  description     String     @default("")
+  image           Bytes?
+  imageType       String     @default("")
+  discountPercent Int?
+  sort            Int        @default(0)
+  items           MenuItem[]
+}
+
+model MenuItem {
+  id              String           @id @default(cuid())
+  cafeId          String
+  cafe            Cafe             @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  categoryId      String
+  category        Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  name            String
+  description     String           @default("")
+  image           Bytes?
+  imageType       String           @default("")
+  price           Decimal          @db.Decimal(10, 2)
+  discountPercent Int?
+  suggestions     MenuSuggestion[]
+  orderLines      OrderLine[]
+}
+
+model MenuSuggestion {
+  id         String   @id @default(cuid())
+  cafeId     String
+  cafe       Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  sort       Int
+  @@unique([cafeId, menuItemId])
+}
+
+model CustomerOrder {
+  id          String      @id @default(cuid())
+  cafeId      String
+  cafe        Cafe        @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  tableNumber Int
+  placedAt    DateTime    @default(now())
+  status      OrderStatus @default(SENT)
+  total       Decimal     @db.Decimal(10, 2)
+  lines       OrderLine[]
+}
+
+model OrderLine {
+  id         String        @id @default(cuid())
+  orderId    String
+  order      CustomerOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String?
+  menuItem   MenuItem?     @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  itemName   String
+  quantity   Int
+  unitPrice  Decimal       @db.Decimal(10, 2)
+}
