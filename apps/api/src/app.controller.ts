@@ -117,6 +117,27 @@ export class AppController {
     return this.cafes.createStaff(request.user, cafeId, body);
   }
 
+  @UseGuards(AuthGuard)
+  @Patch("cafes/:cafeId/staff/:staffId")
+  updateStaff(
+    @Req() request: RequestWithUser,
+    @Param("cafeId") cafeId: string,
+    @Param("staffId") staffId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.cafes.updateStaff(request.user, cafeId, staffId, body);
+  }
+
+  @UseGuards(AuthGuard)
+  @Delete("cafes/:cafeId/staff/:staffId")
+  deleteStaff(
+    @Req() request: RequestWithUser,
+    @Param("cafeId") cafeId: string,
+    @Param("staffId") staffId: string,
+  ) {
+    return this.cafes.deleteStaff(request.user, cafeId, staffId);
+  }
+
   @Get("cafes/:cafeId/categories/:categoryId/image")
   @Header("Cache-Control", "no-store")
   async categoryImage(@Param("cafeId") cafeId: string, @Param("categoryId") categoryId: string) {

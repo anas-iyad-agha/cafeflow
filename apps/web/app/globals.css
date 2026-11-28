@@ -957,6 +957,7 @@ html[dir="rtl"] .work-hours-to { transform: scaleX(-1); }
   border: 1px solid var(--line);
   box-shadow: 0 16px 40px rgba(28, 25, 23, 0.2);
 }
+.confirm-dialog { width: min(360px, 100%); }
 .map-dialog .map-frame { height: min(42vh, 320px); }
 .item { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; }
 .item img, .thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 12px; background: var(--line); }

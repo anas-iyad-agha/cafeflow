@@ -9,6 +9,7 @@ import { chosenFile, FilePicker, imageProblem, ImagePreview } from "../../../../
 import { ColorField } from "../../../../lib/color-field";
 import { LanguageSwitch, useI18n } from "../../../../lib/i18n";
 import { PasswordInput } from "../../../../lib/password-input";
+import { ConfirmDialog } from "../../../../lib/confirm-dialog";
 import type { Place } from "../../../../lib/map-picker";
 import { isSocialSite, SocialSiteField } from "../../../../lib/social-sites";
 import { formatWorkTime, formatWorkTimeDisplay, isWeekDay, workTimeProblem, WorkHoursField, type WeekDay } from "../../../../lib/work-hours";
@@ -51,6 +52,8 @@ export default function CafeDesk() {
   const [editItem, setEditItem] = useState({ name: "", description: "", price: "", discountPercent: "", categoryId: "" });
   const [editItemImage, setEditItemImage] = useState<File | null>(null);
   const [staff, setStaff] = useState({ username: "", password: "", role: "CASHIER" });
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [editStaff, setEditStaff] = useState({ username: "", password: "", role: "CASHIER" });
   const [picked, setPicked] = useState<string[]>([]);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -58,6 +61,11 @@ export default function CafeDesk() {
   const [socialSite, setSocialSite] = useState("");
   const [socialUrl, setSocialUrl] = useState("");
   const [pictures, setPictures] = useState(0);
+  const [confirmAction, setConfirmAction] = useState<null | (
+    | { kind: "finish"; orderId: string; tableNumber: number }
+    | { kind: "cancel"; orderId: string; tableNumber: number }
+    | { kind: "deleteStaff"; staffId: string; username: string }
+  )>(null);
 
   const canEditMenu = user?.role === "SUPER_ADMIN" || user?.role === "CAFE_ADMIN";
   const canChangeOrders = user?.role === "SUPER_ADMIN" || user?.role === "CASHIER";
@@ -492,14 +500,14 @@ export default function CafeDesk() {
                   <button
                     className="btn"
                     type="button"
-                    onClick={() => void run(() => api(`/orders/${order.id}/status`, { method: "PATCH", body: JSON.stringify({ status: "DONE" }) }, true))}
+                    onClick={() => setConfirmAction({ orderId: order.id, tableNumber: order.tableNumber, kind: "finish" })}
                   >
                     {t("markFinished")}
                   </button>
                   <button
                     className="btn-danger"
                     type="button"
-                    onClick={() => void run(() => api(`/orders/${order.id}/cancel`, { method: "POST" }, true))}
+                    onClick={() => setConfirmAction({ orderId: order.id, tableNumber: order.tableNumber, kind: "cancel" })}
                   >
                     {t("markCanceled")}
                   </button>
@@ -512,8 +520,86 @@ export default function CafeDesk() {
 
       {tab === "team" && canEditMenu ? (
         <div className="grid">
-          <section className="card stack">
-            {cafe.staff.map((person) => <div key={person.id}>{person.username} · {roleLabel(person.role)}</div>)}
+          <section className="card menu-category">
+            {cafe.staff.length === 0 ? (
+              <p className="muted menu-empty">{t("noStaff")}</p>
+            ) : cafe.staff.map((person) => {
+              const editing = editingStaffId === person.id;
+              const canManage = person.id !== user.id
+                && person.role !== "SUPER_ADMIN"
+                && (canEditCafe || person.role === "CASHIER");
+              return (
+                <div key={person.id} className={`menu-item-row${editing ? " is-editing" : ""}`}>
+                  <div className="menu-item-copy">
+                    <strong>{person.username}</strong>
+                    <span className="muted">{roleLabel(person.role)}</span>
+                  </div>
+                  {canManage ? (
+                    <div className="menu-item-actions">
+                      {!editing ? (
+                        <button
+                          className="btn-secondary"
+                          type="button"
+                          onClick={() => {
+                            setEditingStaffId(person.id);
+                            setEditStaff({ username: person.username, password: "", role: person.role === "CAFE_ADMIN" ? "CAFE_ADMIN" : "CASHIER" });
+                            setError("");
+                          }}
+                        >
+                          {t("edit")}
+                        </button>
+                      ) : null}
+                      <button
+                        className="btn-danger"
+                        type="button"
+                        onClick={() => setConfirmAction({ kind: "deleteStaff", staffId: person.id, username: person.username })}
+                      >
+                        {t("delete")}
+                      </button>
+                    </div>
+                  ) : <span />}
+                  {editing ? (
+                    <form
+                      className="menu-item-edit"
+                      onSubmit={(event: FormEvent) => {
+                        event.preventDefault();
+                        if (!editStaff.username.trim()) { setError("Username is required"); return; }
+                        void run(() => api(`/cafes/${cafe.id}/staff/${person.id}`, {
+                          method: "PATCH",
+                          body: JSON.stringify({
+                            username: editStaff.username,
+                            role: canEditCafe ? editStaff.role : "CASHIER",
+                            password: editStaff.password,
+                          }),
+                        }, true).then(() => {
+                          setEditingStaffId(null);
+                          setEditStaff({ username: "", password: "", role: "CASHIER" });
+                        }));
+                      }}
+                    >
+                      <label className="field"><span>{t("username")}</span><input value={editStaff.username} onChange={(e) => setEditStaff({ ...editStaff, username: e.target.value })} dir="ltr" /></label>
+                      {canEditCafe ? (
+                        <label className="field"><span>{t("role")}</span>
+                          <select value={editStaff.role} onChange={(e) => setEditStaff({ ...editStaff, role: e.target.value })}>
+                            <option value="CASHIER">{t("roleCashier")}</option>
+                            <option value="CAFE_ADMIN">{t("roleCafeAdmin")}</option>
+                          </select>
+                        </label>
+                      ) : null}
+                      <label className="field">
+                        <span>{t("newPassword")}</span>
+                        <PasswordInput value={editStaff.password} onChange={(e) => setEditStaff({ ...editStaff, password: e.target.value })} />
+                        <span className="muted">{t("passwordKeep")}</span>
+                      </label>
+                      <div className="form-actions">
+                        <button className="btn-secondary" type="button" onClick={() => { setEditingStaffId(null); setError(""); }}>{t("cancel")}</button>
+                        <button className="btn" type="submit">{t("saveAccount")}</button>
+                      </div>
+                    </form>
+                  ) : null}
+                </div>
+              );
+            })}
           </section>
           <form className="card stack" onSubmit={(event) => { event.preventDefault(); const missing = [!staff.username.trim() ? "Username is required" : "", !staff.password.trim() ? "Password is required" : ""].filter(Boolean); if (missing.length) { setError(missing.join("\n")); return; } void run(() => api(`/cafes/${cafe.id}/staff`, { method: "POST", body: JSON.stringify(staff) }, true).then(() => setStaff({ username: "", password: "", role: "CASHIER" }))); }}>
             <h2>{t("newAccount")}</h2>
@@ -701,6 +787,40 @@ export default function CafeDesk() {
           ) : null}
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction?.kind === "deleteStaff"
+            ? t("confirmDeleteAccount", { name: confirmAction.username })
+            : confirmAction?.kind === "cancel"
+              ? t("confirmCancelOrder", { n: confirmAction.tableNumber })
+              : t("confirmFinishOrder", { n: confirmAction?.kind === "finish" ? confirmAction.tableNumber : "" })
+        }
+        confirmLabel={
+          confirmAction?.kind === "deleteStaff"
+            ? t("delete")
+            : confirmAction?.kind === "cancel"
+              ? t("markCanceled")
+              : t("markFinished")
+        }
+        dismissLabel={confirmAction?.kind === "deleteStaff" ? t("cancel") : t("keepOrder")}
+        danger={confirmAction?.kind === "cancel" || confirmAction?.kind === "deleteStaff"}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (!confirmAction) return;
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action.kind === "finish") {
+            void run(() => api(`/orders/${action.orderId}/status`, { method: "PATCH", body: JSON.stringify({ status: "DONE" }) }, true));
+          } else if (action.kind === "cancel") {
+            void run(() => api(`/orders/${action.orderId}/cancel`, { method: "POST" }, true));
+          } else {
+            void run(() => api(`/cafes/${cafe.id}/staff/${action.staffId}`, { method: "DELETE" }, true).then(() => {
+              if (editingStaffId === action.staffId) setEditingStaffId(null);
+            }));
+          }
+        }}
+      />
     </main>
   );
 }

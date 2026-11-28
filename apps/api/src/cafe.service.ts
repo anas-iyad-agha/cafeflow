@@ -124,14 +124,24 @@ export class CafeService {
     return this.get(user, cafeId);
   }
 
-  async createStaff(user: AuthUser, cafeId: string, body: CafeBody) {
-    await this.get(user, cafeId);
-    const roleValue = body.role;
+  private assignableRole(user: AuthUser, roleValue: unknown): "CAFE_ADMIN" | "CASHIER" {
     if (roleValue !== Role.CAFE_ADMIN && roleValue !== Role.CASHIER) {
       throw new BadRequestException("Role must be a cafe admin or a cashier");
     }
     if (roleValue === Role.CAFE_ADMIN) assertRole(user, [Role.SUPER_ADMIN]);
     if (roleValue === Role.CASHIER) assertRole(user, [Role.SUPER_ADMIN, Role.CAFE_ADMIN]);
+    return roleValue;
+  }
+
+  private async staffInCafe(cafeId: string, staffId: string) {
+    const person = await this.prisma.user.findFirst({ where: { id: staffId, cafeId } });
+    if (!person) throw new NotFoundException("Account not found");
+    return person;
+  }
+
+  async createStaff(user: AuthUser, cafeId: string, body: CafeBody) {
+    await this.get(user, cafeId);
+    const roleValue = this.assignableRole(user, body.role);
     const username = requiredText(body.username, "Username");
     const password = requiredText(body.password, "Password");
     const taken = await this.prisma.user.findUnique({ where: { username } });
@@ -144,6 +154,41 @@ export class CafeService {
         cafeId,
       },
     });
+    return this.get(user, cafeId);
+  }
+
+  async updateStaff(user: AuthUser, cafeId: string, staffId: string, body: CafeBody) {
+    await this.get(user, cafeId);
+    const person = await this.staffInCafe(cafeId, staffId);
+    if (person.role === Role.SUPER_ADMIN) throw new BadRequestException("You cannot do that");
+    if (user.role === Role.CAFE_ADMIN && person.role !== Role.CASHIER) {
+      throw new BadRequestException("You cannot do that");
+    }
+    const roleValue = this.assignableRole(user, body.role);
+    const username = requiredText(body.username, "Username");
+    const taken = await this.prisma.user.findFirst({ where: { username, NOT: { id: staffId } } });
+    if (taken) throw new BadRequestException("That username is already used");
+    const password = optionalText(body.password);
+    await this.prisma.user.update({
+      where: { id: staffId },
+      data: {
+        username,
+        role: roleValue,
+        ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}),
+      },
+    });
+    return this.get(user, cafeId);
+  }
+
+  async deleteStaff(user: AuthUser, cafeId: string, staffId: string) {
+    await this.get(user, cafeId);
+    const person = await this.staffInCafe(cafeId, staffId);
+    if (person.id === user.id) throw new BadRequestException("You cannot remove your own account");
+    if (person.role === Role.SUPER_ADMIN) throw new BadRequestException("You cannot do that");
+    if (user.role === Role.CAFE_ADMIN && person.role !== Role.CASHIER) {
+      throw new BadRequestException("You cannot do that");
+    }
+    await this.prisma.user.delete({ where: { id: staffId } });
     return this.get(user, cafeId);
   }
 
